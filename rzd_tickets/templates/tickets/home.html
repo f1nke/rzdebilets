@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Поиск железнодорожных билетов{% endblock %}
+{% block content %}
+<section class="hero">
+    <div class="hero-content">
+        <span class="eyebrow">ПУТЕШЕСТВУЙТЕ С КОМФОРТОМ</span>
+        <h1>Ваш путь начинается <em>здесь</em></h1>
+        <p>Находите удобные рейсы, сравнивайте время отправления и выбирайте билеты.</p>
+    </div>
+    <div class="search-panel">
+        <h2>Найти поезд</h2>
+        <form action="{% url 'train_list' %}" method="get" class="search-form">
+            <label>Откуда<input type="text" name="from" placeholder="Например, Москва" required></label>
+            <label>Куда<input type="text" name="to" placeholder="Например, Санкт-Петербург" required></label>
+            <label>Дата отправления<input type="date" name="date" required></label>
+            <button class="btn btn-red" type="submit">Найти билеты <span>→</span></button>
+        </form>
+    </div>
+</section>
+<section class="benefits section-wrap">
+    <div class="section-heading"><span class="eyebrow">ПРОСТО И УДОБНО</span><h2>Планируйте поездку легко</h2></div>
+    <div class="benefit-grid">
+        <article class="benefit-card"><div class="benefit-icon">⌕</div><h3>Быстрый поиск</h3><p>Подберите поезд по маршруту и дате отправления.</p></article>
+        <article class="benefit-card"><div class="benefit-icon">◷</div><h3>Расписание рейсов</h3><p>Сравните время отправления, прибытия и путь.</p></article>
+        <article class="benefit-card"><div class="benefit-icon">▣</div><h3>Личный кабинет</h3><p>Смотрите свои демонстрационные бронирования.</p></article>
+    </div>
+</section>
+{% endblock %}

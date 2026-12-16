@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Регистрация{% endblock %}
+{% block content %}
+<div class="auth-layout"><section class="auth-card">
+    <span class="eyebrow">ДОБРО ПОЖАЛОВАТЬ</span><h1>Создать аккаунт</h1>
+    <p class="muted">Зарегистрируйтесь, чтобы сохранять свои бронирования.</p>
+    <form method="post" class="stack-form">{% csrf_token %}
+        {% for field in form %}<label>{{ field.label }}{{ field }}{% if field.help_text %}<small class="help">{{ field.help_text|safe }}</small>{% endif %}{% for error in field.errors %}<small class="error">{{ error }}</small>{% endfor %}</label>{% endfor %}
+        <button class="btn btn-red" type="submit">Зарегистрироваться</button>
+    </form>
+    <p class="auth-bottom">Уже есть аккаунт? <a href="{% url 'login' %}">Войти</a></p>
+</section></div>
+{% endblock %}

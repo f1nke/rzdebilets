@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Расписание поездов{% endblock %}
+{% block content %}
+<section class="page-hero"><span class="eyebrow">РАСПИСАНИЕ</span><h1>Доступные поезда</h1><p>Выберите подходящий рейс для вашей поездки.</p></section>
+<div class="content-wrap">
+    <form method="get" class="filter-panel">
+        <label>Откуда<input name="from" value="{{ departure }}" placeholder="Город отправления"></label>
+        <label>Куда<input name="to" value="{{ arrival }}" placeholder="Город прибытия"></label>
+        <label>Дата<input type="date" name="date" value="{{ travel_date }}"></label>
+        <button class="btn btn-red" type="submit">Найти</button>
+    </form>
+    {% for train in trains %}
+    <article class="train-card">
+        <div class="train-number"><span>ПОЕЗД</span><strong>{{ train.number }}</strong><small>{{ train.name }}</small></div>
+        <div class="route">
+            <div><strong>{{ train.departure_time|time:"H:i" }}</strong><span>{{ train.departure_city }}</span><small>{{ train.travel_date|date:"d.m.Y" }}</small></div>
+            <div class="route-line"><small>{{ train.duration }}</small><span></span><small>в пути</small></div>
+            <div><strong>{{ train.arrival_time|time:"H:i" }}</strong><span>{{ train.arrival_city }}</span><small>{{ train.travel_date|date:"d.m.Y" }}</small></div>
+        </div>
+        <div class="train-price"><span>от</span><strong>{{ train.price }} ₽</strong><small>{{ train.seats }} мест</small>
+            <a class="btn btn-red btn-small" href="{% url 'book_train' train.id %}">Выбрать</a>
+        </div>
+    </article>
+    {% empty %}
+    <div class="empty-state"><div>🚆</div><h2>Поезда не найдены</h2><p>Попробуйте изменить маршрут или дату. Для проверки добавьте поезда через /admin/.</p></div>
+    {% endfor %}
+</div>
+{% endblock %}
