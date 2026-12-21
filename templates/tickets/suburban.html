@@ -1,0 +1,287 @@
+{% extends "base.html" %}
+{% block title %}Расписание электричек — Москва и область{% endblock %}
+{% block content %}
+<section class="page-hero">
+    <span class="eyebrow">МОСКВА И МОСКОВСКАЯ ОБЛАСТЬ</span>
+    <h1>Расписание электричек</h1>
+    <p>Введите названия станций Москвы и Подмосковья и дату в формате ДД.ММ.ГГГГ.</p>
+</section>
+
+<div class="content-wrap">
+    {% if not rasp_api_configured %}
+        <div class="alert alert-warning">
+            Ключ <code>YANDEX_RASP_API_KEY</code> не найден в файле <code>.env</code>. Добавьте его и перезапустите сервер.
+        </div>
+    {% endif %}
+
+    {{ stations_data|json_script:"suburban-stations-data" }}
+
+    <form method="get" id="suburban-form" class="filter-panel" novalidate>
+        <label class="station-field">
+            {{ form.origin.label }}
+            <div class="station-autocomplete">
+                {{ form.origin }}
+                <div class="station-suggest-list" role="listbox" hidden></div>
+            </div>
+            {% for error in form.origin.errors %}<small class="error">{{ error }}</small>{% endfor %}
+        </label>
+        <label class="station-field">
+            {{ form.destination.label }}
+            <div class="station-autocomplete">
+                {{ form.destination }}
+                <div class="station-suggest-list" role="listbox" hidden></div>
+            </div>
+            {% for error in form.destination.errors %}<small class="error">{{ error }}</small>{% endfor %}
+        </label>
+        <label>
+            {{ form.departure_date.label }}
+            {{ form.departure_date }}
+            {% for error in form.departure_date.errors %}<small class="error">{{ error }}</small>{% endfor %}
+        </label>
+        <button class="btn btn-red" type="submit">Найти электрички</button>
+    </form>
+
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;align-items:center;">
+        <span style="font-size:12px;color:var(--muted);font-weight:700;">Быстрая дата:</span>
+        <button class="btn btn-outline btn-small" type="button" data-quick-date="{{ today_str }}">Сегодня ({{ today_str }})</button>
+        <button class="btn btn-outline btn-small" type="button" data-quick-date="{{ tomorrow_str }}">Завтра ({{ tomorrow_str }})</button>
+        <button class="btn btn-outline btn-small" type="button" data-quick-date="{{ after_3_str }}">Через 3 дня ({{ after_3_str }})</button>
+    </div>
+
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px;align-items:center;">
+        <span style="font-size:12px;color:var(--muted);font-weight:700;">Популярные направления:</span>
+        {% for orig, dest in popular_suburban %}
+            <a class="btn btn-outline btn-small"
+               href="{% url 'suburban' %}?origin={{ orig|urlencode }}&destination={{ dest|urlencode }}&departure_date={{ today_str }}">
+                {{ orig }} → {{ dest }}
+            </a>
+        {% endfor %}
+    </div>
+
+    {% if form.non_field_errors %}
+        <div class="alert alert-error">{{ form.non_field_errors }}</div>
+    {% endif %}
+    <p id="client-error" class="alert alert-error" hidden></p>
+
+    {% if api_error %}
+        <div class="alert alert-error">{{ api_error }}</div>
+    {% endif %}
+
+    {% if routes %}
+        <h2 class="results-title">Найденные электрички ({{ routes|length }})</h2>
+        {% for r in routes %}
+        <article class="train-card">
+            <div class="train-number">
+                <span>ЭЛЕКТРИЧКА</span>
+                <strong>{{ r.number }}</strong>
+                <small>{{ r.carrier|default:r.title }}</small>
+            </div>
+            <div class="route">
+                <div>
+                    <strong>{{ r.departure_time }}</strong>
+                    <span>{{ r.from_title }}</span>
+                    <small>{{ r.departure_date }}</small>
+                </div>
+                <div class="route-line">
+                    <small>{{ r.duration }}</small>
+                    <span></span>
+                    <small>в пути</small>
+                </div>
+                <div>
+                    <strong>{{ r.arrival_time }}</strong>
+                    <span>{{ r.to_title }}</span>
+                    <small>{{ r.arrival_date }}</small>
+                </div>
+            </div>
+            <div class="train-price">
+                {% if r.min_price %}
+                    <span>ОТ</span>
+                    <strong>{{ r.min_price }} {{ r.price_symbol }}</strong>
+                    {% for p in r.places|slice:":2" %}
+                        <small>{{ p.name }}: {{ p.price }} {{ p.symbol }}</small>
+                    {% endfor %}
+                {% else %}
+                    <span>МАРШРУТ</span>
+                    <small>{{ r.title }}</small>
+                    {% if r.stops %}<small>{{ r.stops }}</small>{% endif %}
+                {% endif %}
+            </div>
+        </article>
+        {% endfor %}
+    {% elif searched and not api_error and form.is_valid %}
+        <div class="empty-state">
+            <div>🚆</div>
+            <h2>Электрички не найдены</h2>
+            <p>По выбранным станциям и дате рейсов нет. Попробуйте выбрать другую дату или уточнить название станции из списка.</p>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    (function () {
+        const form = document.getElementById("suburban-form");
+        const errBox = document.getElementById("client-error");
+        if (!form || !errBox) return;
+
+        const dataEl = document.getElementById("suburban-stations-data");
+        const stations = dataEl ? JSON.parse(dataEl.textContent) : [];
+
+        function normalize(str) {
+            return String(str || "").toLowerCase().replace(/ё/g, "е").trim();
+        }
+
+        function findMatches(query) {
+            const q = normalize(query);
+            if (!q) return [];
+            const startsWith = [];
+            const contains = [];
+            for (let i = 0; i < stations.length; i++) {
+                const st = stations[i];
+                const nameNorm = normalize(st.name);
+                if (nameNorm.startsWith(q)) {
+                    startsWith.push(st);
+                } else if (nameNorm.includes(q)) {
+                    contains.push(st);
+                }
+            }
+            return startsWith.concat(contains).slice(0, 8);
+        }
+
+        document.querySelectorAll(".station-autocomplete").forEach(function (wrapper) {
+            const input = wrapper.querySelector(".station-autocomplete-input");
+            const list = wrapper.querySelector(".station-suggest-list");
+            if (!input || !list) return;
+
+            let matches = [];
+            let activeIndex = -1;
+
+            function closeList() {
+                list.hidden = true;
+                list.innerHTML = "";
+                matches = [];
+                activeIndex = -1;
+            }
+
+            function selectItem(index) {
+                if (index < 0 || index >= matches.length) return;
+                input.value = matches[index].name;
+                closeList();
+            }
+
+            function renderMatches(items) {
+                list.innerHTML = "";
+                matches = items;
+                activeIndex = -1;
+                if (!items.length) {
+                    closeList();
+                    return;
+                }
+                items.forEach(function (item, idx) {
+                    const option = document.createElement("button");
+                    option.type = "button";
+                    option.className = "station-suggest-item";
+                    option.setAttribute("role", "option");
+
+                    const nameSpan = document.createElement("span");
+                    nameSpan.className = "station-suggest-name";
+                    nameSpan.textContent = item.name;
+                    option.appendChild(nameSpan);
+
+                    if (Array.isArray(item.lines) && item.lines.length) {
+                        const tagsSpan = document.createElement("span");
+                        tagsSpan.className = "station-suggest-tags";
+                        item.lines.forEach(function (line) {
+                            const badge = document.createElement("span");
+                            badge.className = "mcd-badge mcd-" + line.toLowerCase();
+                            badge.textContent = line;
+                            tagsSpan.appendChild(badge);
+                        });
+                        option.appendChild(tagsSpan);
+                    }
+
+                    option.addEventListener("mousedown", function (e) {
+                        e.preventDefault();
+                        selectItem(idx);
+                    });
+
+                    list.appendChild(option);
+                });
+                list.hidden = false;
+            }
+
+            function updateActive() {
+                const buttons = list.querySelectorAll(".station-suggest-item");
+                buttons.forEach(function (btn, idx) {
+                    btn.classList.toggle("is-active", idx === activeIndex);
+                });
+            }
+
+            input.addEventListener("input", function () {
+                const val = input.value.trim();
+                if (!val) {
+                    closeList();
+                    return;
+                }
+                renderMatches(findMatches(val));
+            });
+
+            input.addEventListener("keydown", function (e) {
+                if (list.hidden || !matches.length) return;
+                if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    activeIndex = (activeIndex + 1) % matches.length;
+                    updateActive();
+                } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    activeIndex = (activeIndex - 1 + matches.length) % matches.length;
+                    updateActive();
+                } else if (e.key === "Enter" && activeIndex >= 0) {
+                    e.preventDefault();
+                    selectItem(activeIndex);
+                } else if (e.key === "Escape") {
+                    closeList();
+                }
+            });
+
+            input.addEventListener("blur", function () {
+                setTimeout(closeList, 120);
+            });
+        });
+
+        const stationRe = /^[А-Яа-яЁёA-Za-z0-9\s\-()]{2,80}$/;
+
+        document.querySelectorAll("[data-quick-date]").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+                form.departure_date.value = btn.getAttribute("data-quick-date");
+                form.departure_date.setCustomValidity("");
+                if (form.origin.value.trim() && form.destination.value.trim()) {
+                    form.requestSubmit();
+                }
+            });
+        });
+
+        form.addEventListener("submit", function (e) {
+            const origin = form.origin.value.trim();
+            const dest = form.destination.value.trim();
+            const dateVal = form.departure_date.value.trim();
+
+            if (!stationRe.test(origin) || !stationRe.test(dest)) {
+                e.preventDefault();
+                errBox.textContent = "Выберите корректные станции из списка (без спецсимволов).";
+                errBox.hidden = false;
+                return;
+            }
+            if (!window.isValidRuDate || !window.isValidRuDate(dateVal)) {
+                e.preventDefault();
+                errBox.textContent = "Введите корректную дату в формате ДД.ММ.ГГГГ, например 25.12.2026.";
+                errBox.hidden = false;
+                return;
+            }
+            errBox.textContent = "";
+            errBox.hidden = true;
+        });
+    })();
+</script>
+{% endblock %}

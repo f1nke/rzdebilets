@@ -6,7 +6,7 @@
     <form method="get" class="filter-panel">
         <label>Откуда<input name="from" value="{{ departure }}" placeholder="Город отправления"></label>
         <label>Куда<input name="to" value="{{ arrival }}" placeholder="Город прибытия"></label>
-        <label>Дата<input type="date" name="date" value="{{ travel_date }}"></label>
+        <label>Дата<input type="text" name="date" value="{{ travel_date }}" class="date-input" placeholder="ДД.ММ.ГГГГ" inputmode="numeric" maxlength="10" autocomplete="off"></label>
         <button class="btn btn-red" type="submit">Найти</button>
     </form>
     {% for train in trains %}
@@ -22,7 +22,7 @@
         </div>
     </article>
     {% empty %}
-    <div class="empty-state"><div>🚆</div><h2>Поезда не найдены</h2><p>Попробуйте изменить маршрут или дату. Для проверки добавьте поезда через /admin/.</p></div>
+    <div class="empty-state"><div>🚆</div><h2>Поезда не найдены</h2><p>Попробуйте изменить маршрут или дату. Для проверки добавьте поезда через /admin/ или воспользуйтесь поиском через API Яндекса.</p><a class="btn btn-red" href="{% url 'routes' %}">Поиск по API Яндекса</a></div>
     {% endfor %}
 </div>
 {% endblock %}

@@ -1,78 +1,183 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>Title</title>
-</head>
-<body>
-<div id="map" style="width: 100%; height: 420px;"></div>
+{% extends "base.html" %}
+{% block title %}Поиск поездов{% endblock %}
+{% block content %}
+<section class="page-hero">
+    <span class="eyebrow">ПОИСК ПОЕЗДОВ</span>
+    <h1>Расписание и цены</h1>
+    <p>Введите названия городов и дату отправления в формате ДД.ММ.ГГГГ.</p>
+</section>
 
+<div class="content-wrap">
+    {% if not rasp_api_configured %}
+        <div class="alert alert-warning">
+            Ключ <code>YANDEX_RASP_API_KEY</code> не найден в файле <code>.env</code>. Добавьте его и перезапустите сервер.
+        </div>
+    {% endif %}
+
+    <form method="get" id="route-form" class="filter-panel" novalidate>
+        <label>
+            {{ form.origin.label }}
+            {{ form.origin }}
+            {% for error in form.origin.errors %}<small class="error">{{ error }}</small>{% endfor %}
+        </label>
+        <label>
+            {{ form.destination.label }}
+            {{ form.destination }}
+            {% for error in form.destination.errors %}<small class="error">{{ error }}</small>{% endfor %}
+        </label>
+        <label>
+            {{ form.departure_date.label }}
+            {{ form.departure_date }}
+            {% for error in form.departure_date.errors %}<small class="error">{{ error }}</small>{% endfor %}
+        </label>
+        <button class="btn btn-red" type="submit">Найти поезда</button>
+    </form>
+
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px;align-items:center;">
+        <span style="font-size:12px;color:var(--muted);font-weight:700;">Быстрая дата:</span>
+        <button class="btn btn-outline btn-small" type="button" data-quick-date="{{ today_str }}">Сегодня ({{ today_str }})</button>
+        <button class="btn btn-outline btn-small" type="button" data-quick-date="{{ tomorrow_str }}">Завтра ({{ tomorrow_str }})</button>
+        <button class="btn btn-outline btn-small" type="button" data-quick-date="{{ after_3_str }}">Через 3 дня ({{ after_3_str }})</button>
+    </div>
+
+    {% if form.non_field_errors %}
+        <div class="alert alert-error">{{ form.non_field_errors }}</div>
+    {% endif %}
+    <p id="client-error" class="alert alert-error" hidden></p>
+
+    {% if api_error %}
+        <div class="alert alert-error">{{ api_error }}</div>
+    {% endif %}
+
+    {% if routes %}
+        <h2 class="results-title">Найденные рейсы ({{ routes|length }})</h2>
+        {% for r in routes %}
+        <article class="train-card">
+            <div class="train-number">
+                <span>ПОЕЗД</span>
+                <strong>{{ r.number }}</strong>
+                <small>{{ r.carrier|default:r.title }}</small>
+            </div>
+            <div class="route">
+                <div>
+                    <strong>{{ r.departure_time }}</strong>
+                    <span>{{ r.from_title }}</span>
+                    <small>{{ r.departure_date }}</small>
+                </div>
+                <div class="route-line">
+                    <small>{{ r.duration }}</small>
+                    <span></span>
+                    <small>в пути</small>
+                </div>
+                <div>
+                    <strong>{{ r.arrival_time }}</strong>
+                    <span>{{ r.to_title }}</span>
+                    <small>{{ r.arrival_date }}</small>
+                </div>
+            </div>
+            <div class="train-price">
+                {% if r.min_price %}
+                    <span>ОТ</span>
+                    <strong>{{ r.min_price }} {{ r.price_symbol }}</strong>
+                    {% for p in r.places|slice:":3" %}
+                        <small>{{ p.name }}: {{ p.price }} {{ p.symbol }}</small>
+                    {% endfor %}
+                {% else %}
+                    <span>МАРШРУТ</span>
+                    <small>{{ r.title }}</small>
+                    <small>Цена уточняется</small>
+                {% endif %}
+                {% if r.buy_url %}
+                    <a class="btn btn-red btn-small"
+                       href="{{ r.buy_url }}"
+                       target="_blank"
+                       rel="noopener noreferrer">
+                        Купить билет
+                    </a>
+                {% endif %}
+            </div>
+        </article>
+        {% endfor %}
+    {% elif searched and not api_error and form.is_valid %}
+        <div class="empty-state">
+            <div>🔎</div>
+            <h2>Маршруты не найдены</h2>
+            <p>По выбранному направлению и дате прямых поездов не найдено. Попробуйте другую дату или города.</p>
+        </div>
+    {% endif %}
+
+    <section class="map-card">
+        <div class="map-card-head">
+            <h2>Карта маршрутов</h2>
+            {% if yandex_maps_api_key %}
+                <span class="api-badge api-badge-ok">Карта готова</span>
+            {% else %}
+                <span class="api-badge api-badge-off">Ключ не задан</span>
+            {% endif %}
+        </div>
+        {% if yandex_maps_api_key %}
+            <div id="map" class="yandex-map"></div>
+        {% else %}
+            <div class="map-placeholder">
+                <p>Чтобы отобразить интерактивную карту, добавьте <code>YANDEX_MAPS_API_KEY</code> в файл <code>.env</code> и перезапустите сервер.</p>
+            </div>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}
+
+{% block extra_js %}
 {% if yandex_maps_api_key %}
-  <script src="https://api-maps.yandex.ru/2.1/?apikey={{ yandex_maps_api_key }}&lang=ru_RU"></script>
-  <script>
-    ymaps.ready(function () {
-      const map = new ymaps.Map("map", {
-        center: [55.7558, 37.6173],
-        zoom: 5
-      });
-    });
-  </script>
-{% else %}
-  <p>Ключ Яндекс.Карт не задан в .env</p>
-{% endif %}
-
-<form method="get" id="route-form" novalidate>
-  {{ form.non_field_errors }}
-  <div>
-    {{ form.origin.label_tag }} {{ form.origin }}
-    {{ form.origin.errors }}
-  </div>
-  <div>
-    {{ form.destination.label_tag }} {{ form.destination }}
-    {{ form.destination.errors }}
-  </div>
-  <div>
-    {{ form.departure_date.label_tag }} {{ form.departure_date }}
-    {{ form.departure_date.errors }}
-  </div>
-  <button type="submit">Найти маршруты</button>
-  <p id="client-error" style="color:#c00;"></p>
-</form>
-
-{% if api_error %}
-  <p>{{ api_error }}</p>
-{% endif %}
-
-<ul>
-  {% for r in routes %}
-    <li>{{ r.number }} — {{ r.title }} ({{ r.departure }} → {{ r.arrival }})</li>
-  {% endfor %}
-</ul>
-
+<script src="https://api-maps.yandex.ru/2.1/?apikey={{ yandex_maps_api_key }}&lang=ru_RU"></script>
 <script>
-  const form = document.getElementById("route-form");
-  const errBox = document.getElementById("client-error");
-  const stationRe = /^[А-Яа-яЁёA-Za-z0-9\s\-]{2,80}$/;
-  const dateRe = /^(0[1-9]|[12][0-9]|3[01])\.(0[1-9]|1[0-2])\.\d{4}$/;
-
-  form.addEventListener("submit", (e) => {
-    const origin = form.origin.value.trim();
-    const dest = form.destination.value.trim();
-    const dateVal = form.departure_date.value.trim();
-
-    if (!stationRe.test(origin) || !stationRe.test(dest)) {
-      e.preventDefault();
-      errBox.textContent = "Уберите спецсимволы из названий станций.";
-      return;
+    if (typeof ymaps !== "undefined") {
+        ymaps.ready(function () {
+            new ymaps.Map("map", {
+                center: [55.7558, 37.6173],
+                zoom: 5
+            });
+        });
     }
-    if (!dateRe.test(dateVal)) {
-      e.preventDefault();
-      errBox.textContent = "Введите дату в формате ДД.ММ.ГГГГ, например 12.12.2026.";
-      return;
-    }
-    errBox.textContent = "";
-  });
 </script>
+{% endif %}
+<script>
+    (function () {
+        const form = document.getElementById("route-form");
+        const errBox = document.getElementById("client-error");
+        if (!form || !errBox) return;
 
-</body>
-</html>
+        const stationRe = /^[А-Яа-яЁёA-Za-z0-9\s\-()]{2,80}$/;
+
+        document.querySelectorAll("[data-quick-date]").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+                form.departure_date.value = btn.getAttribute("data-quick-date");
+                form.departure_date.setCustomValidity("");
+                if (form.origin.value.trim() && form.destination.value.trim()) {
+                    form.requestSubmit();
+                }
+            });
+        });
+
+        form.addEventListener("submit", function (e) {
+            const origin = form.origin.value.trim();
+            const dest = form.destination.value.trim();
+            const dateVal = form.departure_date.value.trim();
+
+            if (!stationRe.test(origin) || !stationRe.test(dest)) {
+                e.preventDefault();
+                errBox.textContent = "Введите корректные названия городов или станций (без спецсимволов).";
+                errBox.hidden = false;
+                return;
+            }
+            if (!window.isValidRuDate || !window.isValidRuDate(dateVal)) {
+                e.preventDefault();
+                errBox.textContent = "Введите корректную дату в формате ДД.ММ.ГГГГ, например 25.12.2026.";
+                errBox.hidden = false;
+                return;
+            }
+            errBox.textContent = "";
+            errBox.hidden = true;
+        });
+    })();
+</script>
+{% endblock %}
