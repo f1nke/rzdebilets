@@ -85,6 +85,67 @@ class RegisterForm(UserCreationForm):
         labels = {"username": "Логин"}
 
 
+class StationBoardForm(forms.Form):
+    EVENT_CHOICES = (
+        ("departure", "Отправление"),
+        ("arrival", "Прибытие"),
+    )
+    TRANSPORT_CHOICES = (
+        ("", "Все"),
+        ("train", "Поезда"),
+        ("suburban", "Электрички"),
+    )
+
+    station = forms.CharField(
+        label="Станция или вокзал",
+        max_length=80,
+        widget=forms.TextInput(
+            attrs={
+                "placeholder": "Начните вводить станцию...",
+                "autocomplete": "off",
+                "class": "station-autocomplete-input",
+            }
+        ),
+    )
+    departure_date = forms.DateField(
+        label="Дата",
+        input_formats=["%d.%m.%Y", "%d-%m-%Y", "%d/%m/%Y"],
+        error_messages={
+            "invalid": "Введите дату в формате ДД.ММ.ГГГГ, например 25.12.2026.",
+            "required": "Укажите дату.",
+        },
+        widget=forms.TextInput(
+            attrs={
+                "placeholder": "ДД.ММ.ГГГГ",
+                "class": "date-input",
+                "inputmode": "numeric",
+                "maxlength": "10",
+                "autocomplete": "off",
+            }
+        ),
+    )
+    event = forms.ChoiceField(
+        label="Событие",
+        choices=EVENT_CHOICES,
+        required=False,
+        initial="departure",
+    )
+    transport_type = forms.ChoiceField(
+        label="Транспорт",
+        choices=TRANSPORT_CHOICES,
+        required=False,
+        initial="",
+    )
+
+    def clean_station(self):
+        value = self.cleaned_data["station"].strip()
+        if not STATION_RE.match(value):
+            raise forms.ValidationError(
+                "Поле «Станция или вокзал» содержит недопустимые спецсимволы."
+            )
+        return value
+
+
 class BookingForm(forms.ModelForm):
     class Meta:
         model = Booking

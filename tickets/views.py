@@ -8,9 +8,20 @@ from django.db import transaction
 from django.db.models import F
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.dateparse import parse_date
-from .forms import RegisterForm, BookingForm, RouteSearchForm, SuburbanSearchForm
+from .forms import (
+    RegisterForm,
+    BookingForm,
+    RouteSearchForm,
+    SuburbanSearchForm,
+    StationBoardForm,
+)
 from .models import Train, Booking
-from .yandex_rasp import search_routes, MOSCOW_REGION_STATIONS, MOSCOW_REGION_STATIONS_DATA
+from .yandex_rasp import (
+    search_routes,
+    fetch_station_schedule,
+    MOSCOW_REGION_STATIONS,
+    MOSCOW_REGION_STATIONS_DATA,
+)
 
 _PREVIEW_CACHE = {"ts": 0.0, "date": "", "routes": []}
 
@@ -31,6 +42,16 @@ POPULAR_SUBURBAN = [
     ("Москва", "Домодедово"),
 ]
 
+POPULAR_BOARD_STATIONS = [
+    "Москва (Курский вокзал)",
+    "Москва (Белорусский вокзал)",
+    "Москва (Киевский вокзал)",
+    "Москва (Казанский вокзал)",
+    "Москва (Ярославский вокзал)",
+    "Одинцово",
+    "Подольск",
+]
+
 
 def _parse_user_date(raw_date: str):
     """Парсит дату в формате ДД.ММ.ГГГГ (приоритет) или YYYY-MM-DD."""
@@ -49,6 +70,8 @@ def route_search_view(request):
     routes = []
     api_error = None
     searched = False
+    map_origin = ""
+    map_destination = ""
     today = date.today()
     today_str = today.strftime("%d.%m.%Y")
     tomorrow_str = (today + timedelta(days=1)).strftime("%d.%m.%Y")
@@ -61,11 +84,13 @@ def route_search_view(request):
         searched = True
         form = RouteSearchForm(request.GET)
         if form.is_valid():
+            map_origin = form.cleaned_data["origin"]
+            map_destination = form.cleaned_data["destination"]
             date_str = form.cleaned_data["departure_date"].strftime("%d.%m.%Y")
             try:
                 routes = search_routes(
-                    form.cleaned_data["origin"],
-                    form.cleaned_data["destination"],
+                    map_origin,
+                    map_destination,
                     date_str,
                     transport_type="train",
                 )
@@ -84,6 +109,8 @@ def route_search_view(request):
             "today_str": today_str,
             "tomorrow_str": tomorrow_str,
             "after_3_str": after_3_str,
+            "map_origin": map_origin,
+            "map_destination": map_destination,
             "rasp_api_configured": bool(settings.YANDEX_RASP_API_KEY),
             "yandex_maps_api_key": settings.YANDEX_MAPS_API_KEY,
         },
@@ -136,9 +163,67 @@ def suburban_search_view(request):
     )
 
 
+def station_board_view(request):
+    schedule = []
+    station_info = None
+    api_error = None
+    searched = False
+    today = date.today()
+    today_str = today.strftime("%d.%m.%Y")
+    tomorrow_str = (today + timedelta(days=1)).strftime("%d.%m.%Y")
+    after_3_str = (today + timedelta(days=3)).strftime("%d.%m.%Y")
+    form = StationBoardForm(
+        initial={
+            "departure_date": today_str,
+            "event": "departure",
+            "transport_type": "",
+        }
+    )
+
+    if request.method == "GET" and any(
+        k in request.GET for k in ("station", "departure_date", "event", "transport_type")
+    ):
+        searched = True
+        form = StationBoardForm(request.GET)
+        if form.is_valid():
+            date_str = form.cleaned_data["departure_date"].strftime("%d.%m.%Y")
+            event = form.cleaned_data.get("event") or "departure"
+            transport_type = form.cleaned_data.get("transport_type") or ""
+            try:
+                station_info, schedule = fetch_station_schedule(
+                    form.cleaned_data["station"],
+                    date_str,
+                    event=event,
+                    transport_type=transport_type,
+                )
+            except (ValueError, RuntimeError) as exc:
+                api_error = str(exc)
+
+    return render(
+        request,
+        "tickets/board.html",
+        {
+            "form": form,
+            "station_info": station_info,
+            "schedule": schedule,
+            "searched": searched,
+            "api_error": api_error,
+            "stations_data": MOSCOW_REGION_STATIONS_DATA,
+            "popular_stations": POPULAR_BOARD_STATIONS,
+            "today_str": today_str,
+            "tomorrow_str": tomorrow_str,
+            "after_3_str": after_3_str,
+            "event": request.GET.get("event", "departure"),
+            "rasp_api_configured": bool(settings.YANDEX_RASP_API_KEY),
+        },
+    )
+
+
 def home(request):
     today = date.today()
     today_str = today.strftime("%d.%m.%Y")
+    tomorrow_str = (today + timedelta(days=1)).strftime("%d.%m.%Y")
+    after_3_str = (today + timedelta(days=3)).strftime("%d.%m.%Y")
     preview_routes = []
     preview_error = None
     rasp_configured = bool(settings.YANDEX_RASP_API_KEY)
@@ -162,6 +247,9 @@ def home(request):
         "tickets/home.html",
         {
             "default_date": today_str,
+            "today_str": today_str,
+            "tomorrow_str": tomorrow_str,
+            "after_3_str": after_3_str,
             "popular_routes": POPULAR_ROUTES,
             "preview_routes": preview_routes,
             "preview_error": preview_error,

@@ -12,13 +12,20 @@
             <h2>Найти поезд</h2>
             <a href="{% url 'suburban' %}" class="panel-link">Электрички Москвы и области →</a>
         </div>
-        <form action="{% url 'routes' %}" method="get" class="search-form">
+        <form id="home-form" action="{% url 'routes' %}" method="get" class="search-form">
             <label>Откуда<input type="text" name="origin" placeholder="Например, Москва" required></label>
             <label>Куда<input type="text" name="destination" placeholder="Например, Санкт-Петербург" required></label>
             <label>Дата отправления<input type="text" name="departure_date" value="{{ default_date }}" class="date-input" placeholder="ДД.ММ.ГГГГ" inputmode="numeric" maxlength="10" autocomplete="off" required></label>
             <button class="btn btn-red" type="submit">Найти билеты <span>→</span></button>
         </form>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center;">
+            <span style="font-size:12px;color:var(--muted);font-weight:700;">Быстрая дата:</span>
+            <button class="btn btn-outline btn-small" type="button" data-quick-date="{{ today_str }}">Сегодня ({{ today_str }})</button>
+            <button class="btn btn-outline btn-small" type="button" data-quick-date="{{ tomorrow_str }}">Завтра ({{ tomorrow_str }})</button>
+            <button class="btn btn-outline btn-small" type="button" data-quick-date="{{ after_3_str }}">Через 3 дня ({{ after_3_str }})</button>
+        </div>
+        <p id="client-error" class="alert alert-error" style="margin-top:12px;margin-bottom:0;" hidden></p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
             {% for orig, dest in popular_routes %}
                 <a class="btn btn-outline btn-small"
                    href="{% url 'routes' %}?origin={{ orig|urlencode }}&destination={{ dest|urlencode }}&departure_date={{ default_date }}">
@@ -69,4 +76,14 @@
         {% endfor %}
     {% endif %}
 </section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    window.initSearchForm(
+        "home-form",
+        ["origin", "destination"],
+        "Введите корректные названия городов или станций (без спецсимволов)."
+    );
+</script>
 {% endblock %}

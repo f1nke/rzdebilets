@@ -5,6 +5,7 @@ import requests
 from django.conf import settings
 
 RASP_SEARCH_URL = "https://api.rasp.yandex.net/v3.0/search/"
+RASP_SCHEDULE_URL = "https://api.rasp.yandex.net/v3.0/schedule/"
 RASP_SUGGEST_URL = "https://suggests.rasp.yandex.net/all_suggests"
 
 YANDEX_CODE_RE = re.compile(r"^[cs]\d+$", re.IGNORECASE)
@@ -176,7 +177,7 @@ CURRENCY_SYMBOLS = {
 }
 
 
-RAIL_PREFIXES = ("вкз.", "вкз ", "пл.", "пл ", "о.п.", "о.п ")
+RAIL_PREFIXES = ("вкз.", "вкз ", "ст.", "ст ", "пл.", "пл ", "о.п.", "о.п ")
 NON_RAIL_MARKERS = ("а/п", "аэропорт", "авт.ост.", "авт. ост.", "а/в", "автовокзал", "автостанц", "airport", "bus")
 
 
@@ -198,10 +199,12 @@ def _score_suggest_item(item: list, query_norm: str, prefer_rail: bool) -> tuple
     is_rail = (
         desc.startswith(RAIL_PREFIXES)
         or "вкз." in desc
+        or "ст." in desc
         or "пл." in desc
         or "о.п." in desc
         or "вокзал" in desc
         or "train-station" in slug
+        or slug.endswith("-station")
     )
     is_station_code = code.startswith("s")
     is_moscow = "москва" in desc or "московск" in desc
@@ -374,16 +377,6 @@ def search_routes(
         raise RuntimeError(msg)
 
     data = resp.json()
-    buy_url = ""
-    if transport_type == "train":
-        buy_url = "https://rasp.yandex.ru/search/train/?" + urlencode({
-            "fromId": origin_code,
-            "fromName": origin.strip(),
-            "toId": destination_code,
-            "toName": destination.strip(),
-            "when": date_iso,
-        })
-
     routes = []
     for seg in data.get("segments", []):
         thread = seg.get("thread", {}) or {}
@@ -394,8 +387,25 @@ def search_routes(
         carrier = thread.get("carrier", {}) or {}
         min_price, price_symbol, places = _extract_prices(seg.get("tickets_info"))
 
+        train_number = thread.get("number") or "—"
+        buy_url = ""
+        if transport_type == "train":
+            order_params = {
+                "adults": 1,
+                "fromId": from_info.get("code") or origin_code,
+                "fromName": origin.strip(),
+                "toId": to_info.get("code") or destination_code,
+                "toName": destination.strip(),
+                "when": date_iso,
+            }
+            if train_number and train_number != "—":
+                order_params["number"] = train_number
+            if dep_time and dep_time != "—":
+                order_params["time"] = dep_time
+            buy_url = "https://travel.yandex.ru/trains/order/?" + urlencode(order_params)
+
         routes.append({
-            "number": thread.get("number") or "—",
+            "number": train_number,
             "title": thread.get("title") or ("Электричка" if transport_type == "suburban" else "Поезд"),
             "carrier": carrier.get("title") or "",
             "departure_time": dep_time,
@@ -412,3 +422,103 @@ def search_routes(
             "buy_url": buy_url,
         })
     return routes
+
+
+TRANSPORT_LABELS = {
+    "train": "Поезд",
+    "suburban": "Электричка",
+    "bus": "Автобус",
+    "plane": "Самолёт",
+    "water": "Водный",
+    "helicopter": "Вертолёт",
+}
+
+
+def fetch_station_schedule(
+    station: str,
+    date_ddmmyyyy: str,
+    event: str = "departure",
+    transport_type: str = "",
+) -> tuple[dict, list[dict]]:
+    """Загружает онлайн-табло отправлений/прибытий по станции через Яндекс Расписания v3.0."""
+    if not settings.YANDEX_RASP_API_KEY:
+        raise ValueError(
+            "Ключ YANDEX_RASP_API_KEY не задан в файле .env."
+        )
+
+    try:
+        dt = datetime.strptime(date_ddmmyyyy, "%d.%m.%Y")
+    except ValueError as exc:
+        raise ValueError("Введите дату в формате ДД.ММ.ГГГГ, например 25.12.2026.") from exc
+
+    station_code = resolve_place_code(station, prefer_rail=True)
+    event_clean = event if event in ("departure", "arrival") else "departure"
+
+    params = {
+        "apikey": settings.YANDEX_RASP_API_KEY,
+        "station": station_code,
+        "date": dt.strftime("%Y-%m-%d"),
+        "event": event_clean,
+        "lang": "ru_RU",
+        "format": "json",
+        "limit": 50,
+    }
+    if transport_type in ("train", "suburban"):
+        params["transport_types"] = transport_type
+
+    try:
+        resp = requests.get(RASP_SCHEDULE_URL, params=params, timeout=10)
+    except requests.Timeout as exc:
+        raise RuntimeError("Превышено время ожидания ответа от сервера расписаний.") from exc
+    except requests.RequestException as exc:
+        raise RuntimeError(f"Ошибка соединения с сервером расписаний: {exc}") from exc
+
+    if resp.status_code in (401, 403):
+        raise RuntimeError(
+            "Сервис расписаний отклонил ключ (ошибка 401/403). Проверьте YANDEX_RASP_API_KEY в .env."
+        )
+    if resp.status_code >= 400:
+        detail = ""
+        try:
+            err_json = resp.json()
+            detail = err_json.get("error", {}).get("text", "")
+        except ValueError:
+            detail = ""
+        msg = f"Ошибка получения табло станции (HTTP {resp.status_code})"
+        if detail:
+            msg += f": {detail}"
+        raise RuntimeError(msg)
+
+    data = resp.json()
+    raw_station = data.get("station") or {}
+    station_info = {
+        "title": raw_station.get("title") or station.strip(),
+        "code": raw_station.get("code") or station_code,
+        "type_name": raw_station.get("station_type_name") or "",
+    }
+
+    items = []
+    for entry in data.get("schedule", []):
+        thread = entry.get("thread") or {}
+        carrier = thread.get("carrier") or {}
+        raw_time = entry.get(event_clean) or entry.get("departure") or entry.get("arrival") or ""
+        ev_time, ev_date = _format_iso_datetime(raw_time)
+        t_type = (thread.get("transport_type") or "").lower()
+
+        items.append({
+            "time": ev_time,
+            "date": ev_date,
+            "number": thread.get("number") or "—",
+            "title": thread.get("title") or thread.get("short_title") or "Рейс",
+            "carrier": carrier.get("title") or "",
+            "transport_type": t_type,
+            "transport_label": TRANSPORT_LABELS.get(t_type, t_type or "Рейс"),
+            "platform": (entry.get("platform") or "").strip(),
+            "stops": (entry.get("stops") or "").strip(),
+            "days": (entry.get("days") or "").strip(),
+            "except_days": (entry.get("except_days") or "").strip(),
+            "is_fuzzy": bool(entry.get("is_fuzzy")),
+            "terminal": (entry.get("terminal") or "").strip(),
+        })
+
+    return station_info, items

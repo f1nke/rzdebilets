@@ -132,52 +132,72 @@
 <script>
     if (typeof ymaps !== "undefined") {
         ymaps.ready(function () {
-            new ymaps.Map("map", {
+            const map = new ymaps.Map("map", {
                 center: [55.7558, 37.6173],
-                zoom: 5
+                zoom: 5,
+                controls: ["zoomControl", "fullscreenControl"]
             });
+
+            const originName = "{{ map_origin|default:''|escapejs }}".trim();
+            const destName = "{{ map_destination|default:''|escapejs }}".trim();
+            if (!originName || !destName) return;
+
+            Promise.all([
+                ymaps.geocode(originName, { results: 1 }),
+                ymaps.geocode(destName, { results: 1 })
+            ]).then(function (results) {
+                const startObj = results[0].geoObjects.get(0);
+                const endObj = results[1].geoObjects.get(0);
+                if (!startObj || !endObj) return;
+
+                const startCoords = startObj.geometry.getCoordinates();
+                const endCoords = endObj.geometry.getCoordinates();
+
+                const startMark = new ymaps.Placemark(
+                    startCoords,
+                    {
+                        iconContent: "A",
+                        balloonContent: "<strong>A — Отправление:</strong> " + originName
+                    },
+                    { preset: "islands#redIcon" }
+                );
+                const endMark = new ymaps.Placemark(
+                    endCoords,
+                    {
+                        iconContent: "B",
+                        balloonContent: "<strong>B — Прибытие:</strong> " + destName
+                    },
+                    { preset: "islands#blueIcon" }
+                );
+
+                const routeLine = new ymaps.Polyline(
+                    [startCoords, endCoords],
+                    { balloonContent: originName + " → " + destName },
+                    {
+                        strokeColor: "#d71920",
+                        strokeWidth: 4,
+                        strokeOpacity: 0.85,
+                        geodesic: true
+                    }
+                );
+
+                map.geoObjects.add(routeLine);
+                map.geoObjects.add(startMark);
+                map.geoObjects.add(endMark);
+                map.setBounds(routeLine.geometry.getBounds(), {
+                    checkZoomRange: true,
+                    zoomMargin: 50
+                });
+            }).catch(function () {});
         });
     }
 </script>
 {% endif %}
 <script>
-    (function () {
-        const form = document.getElementById("route-form");
-        const errBox = document.getElementById("client-error");
-        if (!form || !errBox) return;
-
-        const stationRe = /^[А-Яа-яЁёA-Za-z0-9\s\-()]{2,80}$/;
-
-        document.querySelectorAll("[data-quick-date]").forEach(function (btn) {
-            btn.addEventListener("click", function () {
-                form.departure_date.value = btn.getAttribute("data-quick-date");
-                form.departure_date.setCustomValidity("");
-                if (form.origin.value.trim() && form.destination.value.trim()) {
-                    form.requestSubmit();
-                }
-            });
-        });
-
-        form.addEventListener("submit", function (e) {
-            const origin = form.origin.value.trim();
-            const dest = form.destination.value.trim();
-            const dateVal = form.departure_date.value.trim();
-
-            if (!stationRe.test(origin) || !stationRe.test(dest)) {
-                e.preventDefault();
-                errBox.textContent = "Введите корректные названия городов или станций (без спецсимволов).";
-                errBox.hidden = false;
-                return;
-            }
-            if (!window.isValidRuDate || !window.isValidRuDate(dateVal)) {
-                e.preventDefault();
-                errBox.textContent = "Введите корректную дату в формате ДД.ММ.ГГГГ, например 25.12.2026.";
-                errBox.hidden = false;
-                return;
-            }
-            errBox.textContent = "";
-            errBox.hidden = true;
-        });
-    })();
+    window.initSearchForm(
+        "route-form",
+        ["origin", "destination"],
+        "Введите корректные названия городов или станций (без спецсимволов)."
+    );
 </script>
 {% endblock %}

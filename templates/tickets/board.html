@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}Онлайн-табло станции{% endblock %}
+{% block content %}
+<section class="page-hero">
+    <span class="eyebrow">ОНЛАЙН-ТАБЛО</span>
+    <h1>Табло станции</h1>
+    <p>Ближайшие отправления и прибытия поездов и электричек, пути и примечания об изменениях.</p>
+</section>
+
+<div class="content-wrap">
+    {% if not rasp_api_configured %}
+        <div class="alert alert-warning">
+            Ключ <code>YANDEX_RASP_API_KEY</code> не найден в файле <code>.env</code>. Добавьте его и перезапустите сервер.
+        </div>
+    {% endif %}
+
+    {{ stations_data|json_script:"board-stations-data" }}
+
+    <form method="get" id="board-form" class="filter-panel board-filter-panel" novalidate>
+        <label class="station-field">
+            {{ form.station.label }}
+            <div class="station-autocomplete">
+                {{ form.station }}
+                <div class="station-suggest-list" role="listbox" hidden></div>
+            </div>
+            {% for error in form.station.errors %}<small class="error">{{ error }}</small>{% endfor %}
+        </label>
+        <label>
+            {{ form.departure_date.label }}
+            {{ form.departure_date }}
+            {% for error in form.departure_date.errors %}<small class="error">{{ error }}</small>{% endfor %}
+        </label>
+        <label>
+            {{ form.event.label }}
+            {{ form.event }}
+        </label>
+        <label>
+            {{ form.transport_type.label }}
+            {{ form.transport_type }}
+        </label>
+        <button class="btn btn-red" type="submit">Показать</button>
+    </form>
+
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;align-items:center;">
+        <span style="font-size:12px;color:var(--muted);font-weight:700;">Быстрая дата:</span>
+        <button class="btn btn-outline btn-small" type="button" data-quick-date="{{ today_str }}">Сегодня ({{ today_str }})</button>
+        <button class="btn btn-outline btn-small" type="button" data-quick-date="{{ tomorrow_str }}">Завтра ({{ tomorrow_str }})</button>
+        <button class="btn btn-outline btn-small" type="button" data-quick-date="{{ after_3_str }}">Через 3 дня ({{ after_3_str }})</button>
+    </div>
+
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px;align-items:center;">
+        <span style="font-size:12px;color:var(--muted);font-weight:700;">Популярные станции:</span>
+        {% for st in popular_stations %}
+            <a class="btn btn-outline btn-small"
+               href="{% url 'board' %}?station={{ st|urlencode }}&departure_date={{ today_str }}&event={{ event|default:'departure' }}">
+                {{ st }}
+            </a>
+        {% endfor %}
+    </div>
+
+    {% if form.non_field_errors %}
+        <div class="alert alert-error">{{ form.non_field_errors }}</div>
+    {% endif %}
+    <p id="client-error" class="alert alert-error" hidden></p>
+
+    {% if api_error %}
+        <div class="alert alert-error">{{ api_error }}</div>
+    {% endif %}
+
+    {% if schedule %}
+        <div class="board-head">
+            <h2 class="results-title" style="margin:0;">
+                {{ station_info.title|default:"Станция" }} — {% if event == "arrival" %}прибытие{% else %}отправление{% endif %} ({{ schedule|length }})
+            </h2>
+            {% if station_info.type_name %}
+                <span class="api-badge api-badge-ok">{{ station_info.type_name }}</span>
+            {% endif %}
+        </div>
+
+        <div class="board-table-wrap">
+            <table class="board-table">
+                <thead>
+                    <tr>
+                        <th>Время</th>
+                        <th>Рейс</th>
+                        <th>Маршрут</th>
+                        <th>Тип</th>
+                        <th>Путь / платформа</th>
+                        <th>Примечание</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in schedule %}
+                    <tr>
+                        <td class="board-time">
+                            <strong>{{ row.time }}</strong>
+                            <small>{{ row.date }}</small>
+                        </td>
+                        <td class="board-number">
+                            <strong>{{ row.number }}</strong>
+                            {% if row.carrier %}<small>{{ row.carrier }}</small>{% endif %}
+                        </td>
+                        <td>
+                            <div class="board-route-title">{{ row.title }}</div>
+                            {% if row.stops %}<small class="board-note">{{ row.stops }}</small>{% endif %}
+                        </td>
+                        <td>
+                            <span class="board-type-badge board-type-{{ row.transport_type|default:'other' }}">
+                                {{ row.transport_label }}
+                            </span>
+                        </td>
+                        <td class="board-platform">
+                            {% if row.platform %}
+                                {{ row.platform }}
+                            {% elif row.terminal %}
+                                Терминал {{ row.terminal }}
+                            {% else %}
+                                <span class="muted">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="board-note">
+                            {% if row.is_fuzzy %}<span class="board-fuzzy">Возможны изменения</span>{% endif %}
+                            {% if row.except_days %}<div>Кроме: {{ row.except_days }}</div>{% endif %}
+                            {% if row.days %}<div>{{ row.days }}</div>{% endif %}
+                            {% if not row.is_fuzzy and not row.except_days and not row.days %}—{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% elif searched and not api_error and form.is_valid %}
+        <div class="empty-state">
+            <div>🕒</div>
+            <h2>На выбранную дату рейсов нет</h2>
+            <p>Попробуйте выбрать другую дату, сменить событие (отправление/прибытие) или уточнить название станции.</p>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    window.initStationAutocomplete("board-stations-data");
+    window.initSearchForm(
+        "board-form",
+        ["station"],
+        "Введите корректное название станции (без спецсимволов)."
+    );
+</script>
+{% endblock %}
