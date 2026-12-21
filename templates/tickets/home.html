@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Поиск железнодорожных билетов{% endblock %}
+{% block content %}
+<section class="hero">
+    <div class="hero-content">
+        <span class="eyebrow">ЖЕЛЕЗНОДОРОЖНЫЕ БИЛЕТЫ</span>
+        <h1>Ваш путь начинается <em>здесь</em></h1>
+        <p>Смотрите актуальные рейсы, даты отправления и стоимость билетов.</p>
+    </div>
+    <div class="search-panel">
+        <div class="panel-head">
+            <h2>Найти поезд</h2>
+            <a href="{% url 'suburban' %}" class="panel-link">Электрички Москвы и области →</a>
+        </div>
+        <form action="{% url 'routes' %}" method="get" class="search-form">
+            <label>Откуда<input type="text" name="origin" placeholder="Например, Москва" required></label>
+            <label>Куда<input type="text" name="destination" placeholder="Например, Санкт-Петербург" required></label>
+            <label>Дата отправления<input type="text" name="departure_date" value="{{ default_date }}" class="date-input" placeholder="ДД.ММ.ГГГГ" inputmode="numeric" maxlength="10" autocomplete="off" required></label>
+            <button class="btn btn-red" type="submit">Найти билеты <span>→</span></button>
+        </form>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;">
+            {% for orig, dest in popular_routes %}
+                <a class="btn btn-outline btn-small"
+                   href="{% url 'routes' %}?origin={{ orig|urlencode }}&destination={{ dest|urlencode }}&departure_date={{ default_date }}">
+                    {{ orig }} → {{ dest }}
+                </a>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+
+<section class="content-wrap">
+    {% if not rasp_api_configured %}
+        <div class="alert alert-warning">
+            Чтобы на главной сразу загружались рейсы и цены, добавьте ключ <code>YANDEX_RASP_API_KEY</code> в файл <code>.env</code> и перезапустите сервер.
+        </div>
+    {% elif preview_error %}
+        <div class="alert alert-error">{{ preview_error }}</div>
+    {% elif preview_routes %}
+        <div class="panel-head" style="margin-bottom:18px;">
+            <h2 style="font-size:24px;">Ближайшие поезда Москва → Санкт-Петербург на {{ default_date }}</h2>
+            <a class="panel-link" href="{% url 'routes' %}?origin=Москва&destination=Санкт-Петербург&departure_date={{ default_date }}">Все рейсы →</a>
+        </div>
+        {% for r in preview_routes %}
+        <article class="train-card">
+            <div class="train-number">
+                <span>ПОЕЗД</span>
+                <strong>{{ r.number }}</strong>
+                <small>{{ r.carrier|default:r.title }}</small>
+            </div>
+            <div class="route">
+                <div><strong>{{ r.departure_time }}</strong><span>{{ r.from_title }}</span><small>{{ r.departure_date }}</small></div>
+                <div class="route-line"><small>{{ r.duration }}</small><span></span><small>в пути</small></div>
+                <div><strong>{{ r.arrival_time }}</strong><span>{{ r.to_title }}</span><small>{{ r.arrival_date }}</small></div>
+            </div>
+            <div class="train-price">
+                {% if r.min_price %}
+                    <span>ЦЕНА ОТ</span>
+                    <strong>{{ r.min_price }} {{ r.price_symbol }}</strong>
+                    {% for p in r.places|slice:":2" %}
+                        <small>{{ p.name }}: {{ p.price }} {{ p.symbol }}</small>
+                    {% endfor %}
+                {% else %}
+                    <span>ЦЕНА</span>
+                    <small>Уточняется</small>
+                {% endif %}
+            </div>
+        </article>
+        {% endfor %}
+    {% endif %}
+</section>
+{% endblock %}
