@@ -35,3 +35,5 @@ python manage.py runserver
 
 ## Про GitHub
 Если на главной репы `README` не видно — он в ветке `feat/back`, пока не смёржено в `main`.
+
+kira
